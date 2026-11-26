@@ -40,7 +40,7 @@ function confirmTap(btn, label) {
 }
 
 /* ================= impostazioni ================= */
-const DEF = {layer: 'topo', hike: false, wake: true, autoCache: true, offTh: 50, maxAcc: 30, eleOff: 0, view: null, visible: [], navId: null, navRev: false};
+const DEF = {orient: 'heading', layer: 'topo', hike: false, wake: true, autoCache: true, offTh: 50, maxAcc: 30, eleOff: 0, view: null, visible: [], navId: null, navRev: false};
 let S = {...DEF};
 try { S = {...DEF, ...JSON.parse(localStorage.getItem('motoalp.s') || '{}')}; } catch (e) {}
 const saveS = () => { try { localStorage.setItem('motoalp.s', JSON.stringify(S)); } catch (e) {} };
@@ -114,7 +114,7 @@ const CachedLayer = L.TileLayer.extend({
   }
 });
 
-const map = L.map('map', {zoomControl: false, maxZoom: 19, minZoom: 4, zoomSnap: 1})
+const map = L.map('map', {zoomControl: false, maxZoom: 19, minZoom: 4, zoomSnap: 1, rotate: true, bearing: 0, touchRotate: false, shiftKeyRotate: false, rotateControl: false, compassBearing: false})
   .setView(S.view ? [S.view[0], S.view[1]] : [46.15, 9.75], S.view ? S.view[2] : 9);
 L.control.scale({imperial: false, position: 'bottomleft', maxWidth: 140}).addTo(map);
 map.attributionControl.setPrefix('');
@@ -188,20 +188,35 @@ function onPos(p) {
   if ($('#sh-more').classList.contains('open')) renderPos();
 }
 function curHeading() { return pos && pos.hdg != null ? {h: pos.hdg, src: 'rotta'} : compass != null ? {h: compass, src: 'bussola'} : null; }
-let hdgRaf = 0;
+let hdgRaf = 0, rotT = 0;
+const mapBrg = () => (map.getBearing ? map.getBearing() : 0) || 0;
 function drawHeading() {
   if (hdgRaf) return;
   hdgRaf = requestAnimationFrame(() => {
     hdgRaf = 0;
     const h = curHeading(), el = meMk.getElement();
-    if (h) { $('#hHdg').textContent = Math.round(h.h) + '°' ; $('#hHdgL').textContent = card(h.h) + ' · ' + h.src; }
+    if (h) { $('#hHdg').textContent = Math.round(h.h) + '°'; $('#hHdgL').textContent = card(h.h) + ' · ' + h.src; }
     else { $('#hHdg').textContent = '–'; $('#hHdgL').textContent = 'rotta'; }
+    /* mappa orientata nella direzione di marcia: ruota la carta, la freccia resta verso l'alto */
+    const now = Date.now();
+    if (S.orient === 'heading' && follow && h && map.setBearing && now - rotT > 90) {
+      const cur = mapBrg(), target = (360 - h.h) % 360, d = ((target - cur + 540) % 360) - 180;
+      if (Math.abs(d) > 1.5) { rotT = now; map.setBearing(cur + d * (h.src === 'bussola' ? .35 : .7)); }
+    }
+    const mb = mapBrg();
     if (el) {
       el.classList.toggle('nohead', !h);
-      const s = el.querySelector('svg'); if (s && h) s.style.transform = 'rotate(' + h.h + 'deg)';
+      const s = el.querySelector('svg'); if (s && h) s.style.transform = 'rotate(' + (h.h + mb) + 'deg)';
     }
-    if (nav && nav.kind === 'wpt') updateNav();
+    const nd = document.getElementById('needle'); if (nd) nd.setAttribute('transform', 'rotate(' + mb + ' 12 12)');
+    if (nav && nav.brg != null) setArrow(nav.brg);
   });
+}
+function setOrient(m) {
+  S.orient = m; saveS();
+  $('#bOrient').classList.toggle('on', m === 'heading');
+  if (m === 'north' && map.setBearing) map.setBearing(0);
+  drawHeading();
 }
 function onOrient(e) {
   let h = null;
@@ -437,7 +452,7 @@ function nearest(lat, lon) {
   return {i, off: Math.sqrt(d2[i]), along: nav.cum[i] + t * (nav.cum[i + 1] - nav.cum[i]),
     lat: P[i][0] + t * (P[i + 1][0] - P[i][0]), lon: P[i][1] + t * (P[i + 1][1] - P[i][1])};
 }
-function setArrow(b) { $('#navArrow').style.transform = 'rotate(' + b + 'deg)'; }
+function setArrow(b) { if (nav) nav.brg = b; $('#navArrow').style.transform = 'rotate(' + (b + mapBrg()) + 'deg)'; }
 function updateNav() {
   if (!nav) return;
   const nb = $('#navbar');
@@ -760,6 +775,7 @@ document.addEventListener('click', async e => {
       if (b.dataset.sheet === 'wpt') { wSel.ll = null; wSel.src = pos ? 'gps' : 'center'; }
       openSheet(b.dataset.sheet); break;
     case 'close': closeSheets(); break;
+    case 'orient': setOrient(S.orient === 'heading' ? 'north' : 'heading'); toast(S.orient === 'heading' ? 'Mappa nella direzione di marcia' : 'Mappa con il Nord in alto'); break;
     case 'zin': map.zoomIn(); break;
     case 'zout': map.zoomOut(); break;
     case 'follow': setFollow(!follow || !pos ? true : false); break;
@@ -814,6 +830,7 @@ addEventListener('resize', () => { profT = 0; drawProfile(); });
 
 /* ================= avvio ================= */
 setLayer(S.layer);
+setOrient(S.orient);
 $('#ovHike').checked = S.hike; if (S.hike) setHike(true);
 startGPS();
 loadWpts();

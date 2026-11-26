@@ -1,0 +1,31 @@
+MotoAlp – navigazione offroad e motoalpinismo (web app installabile)
+
+1) METTERLA ONLINE (una volta sola, gratis)
+   L'app deve stare su un indirizzo https, altrimenti il telefono non concede il GPS.
+   GitHub Pages:
+   - crea un account su github.com e un nuovo repository pubblico, es. "motoalp"
+   - "Add file" > "Upload files": trascina TUTTI i file di questa cartella (non la cartella) > Commit
+   - Settings > Pages > Source: "Deploy from a branch", branch "main", cartella "/ (root)" > Save
+   - dopo 1-2 minuti l'app è su https://TUONOME.github.io/motoalp/
+
+2) INSTALLARLA SU ANDROID
+   - apri l'indirizzo con Chrome, consenti la posizione
+   - menu ⋮ > "Installa app" (o "Aggiungi a schermata Home")
+   - da quel momento si apre dall'icona MotoAlp, a schermo intero, anche senza rete
+
+3) SE VUOI UN FILE APK (facoltativo)
+   - vai su pwabuilder.com, incolla l'indirizzo del punto 1, "Package for stores" > Android
+   - scarica lo zip, copia l'APK sul telefono e installalo (consenti "origini sconosciute")
+
+PRIMA DI PARTIRE
+   - Mappe > inquadra la zona > "Scarica area" (con il Wi-Fi di casa)
+   - Tracce > "Importa file GPX" per caricare il giro
+   - prova tutto a casa in modalità aereo
+
+DA SAPERE
+   - Il GPS funziona solo con app aperta e schermo acceso (lo schermo resta acceso in automatico).
+     Su manubrio: alimenta il telefono, lo schermo consuma batteria.
+   - Le tracce non dicono se un percorso è aperto ai mezzi a motore: verifica divieti e regolamenti locali.
+   - Le mappe usano server gratuiti (OpenTopoMap, Esri, ecc.): scarica solo le zone che ti servono.
+   - Tutti i dati (tracce, punti, mappe) restano nel telefono. Disinstallare l'app o cancellare
+     i dati del sito di Chrome li elimina: esporta in GPX le tracce importanti.

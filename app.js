@@ -1,5 +1,6 @@
 'use strict';
 {
+const VERSION = '6 · 29 nov 2026';
 /* ================= utilità ================= */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -40,7 +41,7 @@ function confirmTap(btn, label) {
 }
 
 /* ================= impostazioni ================= */
-const DEF = {orient: 'heading', layer: 'topo', hike: false, wake: true, autoCache: true, offTh: 50, maxAcc: 30, eleOff: 0, view: null, visible: [], navId: null, navRev: false};
+const DEF = {mapyKey: '', orient: 'heading', layer: 'topo', hike: false, wake: true, autoCache: true, offTh: 50, maxAcc: 30, eleOff: 0, view: null, visible: [], navId: null, navRev: false};
 let S = {...DEF};
 try { S = {...DEF, ...JSON.parse(localStorage.getItem('motoalp.s') || '{}')}; } catch (e) {}
 const saveS = () => { try { localStorage.setItem('motoalp.s', JSON.stringify(S)); } catch (e) {} };
@@ -80,12 +81,13 @@ try { navigator.storage && navigator.storage.persist && navigator.storage.persis
 /* ================= mappe ================= */
 const LAYERS = {
   topo: {name: 'Topografica', sub: 'OpenTopoMap · curve di livello, sentieri, mulattiere', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', s: 'abc', max: 17, kb: 32, bulk: true, c: '#c9b98f', attr: 'Mappa © <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA) · dati © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
+  mapy: {name: 'Turistica Mapy.com', sub: 'Mapy.com · sentieri, carrarecce, rilievo · serve la tua chiave', url: 'https://api.mapy.com/v1/maptiles/outdoor/256/{z}/{x}/{y}?lang=it&apikey={k}', s: '', max: 19, kb: 25, bulk: true, key: true, c: '#cfe3b5', attr: '<a href="https://api.mapy.com/copyright" target="_blank">&copy; Seznam.cz a.s. a další</a>'},
   cyclosm: {name: 'Fondo stradale', sub: 'CyclOSM · tipo di sterrato e piste', url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', s: 'abc', max: 19, kb: 30, bulk: false, c: '#e9e3d3', attr: '<a href="https://www.cyclosm.org">CyclOSM</a> · dati © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
   sat: {name: 'Satellite', sub: 'Esri World Imagery', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', s: '', max: 18, kb: 28, bulk: true, c: '#4d5a3c', attr: 'Immagini © Esri, Maxar, Earthstar Geographics'},
   osm: {name: 'Stradale', sub: 'OpenStreetMap standard', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', s: '', max: 19, kb: 20, bulk: false, c: '#f2efe9', attr: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}
 };
 const HIKE = {url: 'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png', max: 17, attr: 'Sentieri © <a href="https://hiking.waymarkedtrails.org">Waymarked Trails</a>'};
-const tileUrl = (c, z, x, y) => c.url.replace('{s}', c.s ? c.s[Math.abs(x + y) % c.s.length] : '').replace('{z}', z).replace('{x}', x).replace('{y}', y);
+const tileUrl = (c, z, x, y) => c.url.replace('{k}', encodeURIComponent(S.mapyKey || '')).replace('{s}', c.s ? c.s[Math.abs(x + y) % c.s.length] : '').replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 async function loadTile(key, url) {
   try { const b = await DB.get('tiles', key); if (b) return URL.createObjectURL(b); } catch (e) {}
@@ -120,14 +122,42 @@ L.control.scale({imperial: false, position: 'bottomleft', maxWidth: 140}).addTo(
 map.attributionControl.setPrefix('');
 const base = {};
 for (const [id, c] of Object.entries(LAYERS))
-  base[id] = new CachedLayer(c.url, {lid: id, subdomains: c.s || 'a', maxZoom: 19, maxNativeZoom: c.max, attribution: c.attr, keepBuffer: 3});
+  base[id] = new CachedLayer(c.url, {lid: id, k: encodeURIComponent(S.mapyKey || ''), subdomains: c.s || 'a', maxZoom: 19, maxNativeZoom: c.max, attribution: c.attr, keepBuffer: 3});
 const hikeLayer = new CachedLayer(HIKE.url, {lid: 'hike', subdomains: 'a', maxZoom: 19, maxNativeZoom: HIKE.max, attribution: HIKE.attr, opacity: .85, zIndex: 5});
 let curBase = null;
-function setLayer(id) {
+/* logo obbligatorio quando si usa la mappa Mapy.com */
+const MapyLogo = L.Control.extend({
+  options: {position: 'bottomleft'},
+  onAdd() {
+    const d = L.DomUtil.create('div', 'mapylogo');
+    d.innerHTML = '<a href="https://mapy.com/" target="_blank" rel="noopener"><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" height="20"></a>';
+    L.DomEvent.disableClickPropagation(d); return d;
+  }
+});
+const mapyLogo = new MapyLogo();
+function setLayer(id, quiet) {
   if (!base[id]) id = 'topo';
+  if (LAYERS[id].key && !S.mapyKey) {
+    if (!quiet) { toast('Prima inserisci la tua chiave Mapy.com in Posizione → Impostazioni', 4500); openSheet('more'); setTimeout(() => { const k = $('#sMapy'); if (k) k.focus(); }, 300); }
+    if (curBase) return; id = 'topo';
+  }
   if (curBase) map.removeLayer(curBase);
   curBase = base[id].addTo(map);
+  if (id === 'mapy') mapyLogo.addTo(map); else mapyLogo.remove();
   S.layer = id; saveS(); renderLayers(); renderDlEst();
+}
+async function setMapyKey(k) {
+  k = String(k || '').trim();
+  S.mapyKey = k; saveS();
+  base.mapy.options.k = encodeURIComponent(k);
+  if (!k) { if (S.layer === 'mapy') setLayer('topo', true); renderLayers(); toast('Chiave Mapy.com rimossa'); return; }
+  try {
+    const r = await fetch(tileUrl(LAYERS.mapy, 10, 538, 365), {mode: 'cors', credentials: 'omit'});
+    if (r.status === 401 || r.status === 403) { toast('Chiave Mapy.com non accettata: controlla di averla copiata tutta e, se hai impostato i Referrers, che ci sia l\'indirizzo della tua app', 6000); return; }
+    toast(r.ok ? 'Chiave Mapy.com valida: trovi la mappa in Mappe' : 'Chiave salvata (verifica non riuscita: ' + r.status + ')', 4000);
+  } catch (e) { toast('Chiave salvata. La verifico quando c\'è rete.', 4000); }
+  if (S.layer === 'mapy') base.mapy.redraw();
+  renderLayers();
 }
 function setHike(on) { S.hike = on; saveS(); if (on) hikeLayer.addTo(map); else map.removeLayer(hikeLayer); }
 
@@ -212,9 +242,15 @@ function drawHeading() {
     if (nav && nav.brg != null) setArrow(nav.brg);
   });
 }
+function ensureOrientBtn() {
+  if ($('#bOrient')) return;
+  const f = $('.fabs'); if (!f) return;
+  f.insertAdjacentHTML('afterbegin', '<button class="fab" id="bOrient" type="button" data-act="orient" aria-label="Orientamento mappa"><svg viewBox="0 0 24 24"><g id="needle"><path d="M12 1.5l4.2 10.5H7.8z" fill="#ff3b30"/><path d="M12 22.5L7.8 12h8.4z" fill="currentColor"/></g></svg></button>');
+}
 function setOrient(m) {
   S.orient = m; saveS();
-  $('#bOrient').classList.toggle('on', m === 'heading');
+  ensureOrientBtn();
+  const ob = $('#bOrient'); if (ob) ob.classList.toggle('on', m === 'heading');
   if (m === 'north' && map.setBearing) map.setBearing(0);
   drawHeading();
 }
@@ -324,6 +360,73 @@ async function exportFile(name, text) {
 let tracks = [];
 const trkLayers = new Map();
 const COL = {gpx: '#d61f8a', rec: '#1d5fd6'};
+/* frecce di direzione lungo le tracce: distanza costante sullo schermo, solo nella zona visibile */
+const arrowGroups = new Map();
+function buildArrows(t) {
+  const ag = arrowGroups.get(t.id); if (!ag) return;
+  ag.clearLayers();
+  if (!t.segs.length) return;
+  const rev = nav && nav.kind === 'track' && nav.id === t.id && nav.rev;
+  const c = map.getCenter(), z = map.getZoom();
+  const step = 40075016.686 * Math.cos(rad(c.lat)) / 2 ** (z + 8) * 90;   // circa 90 px
+  const vb = map.getBounds().pad(.25), mb = mapBrg(), col = COL[t.type] || COL.gpx;
+  let n = 0;
+  for (const seg of t.segs) {
+    let walked = 0, next = step / 2;
+    for (let i = 1; i < seg.length && n < 250; i++) {
+      const a = seg[i - 1], b = seg[i], d = dist(a[0], a[1], b[0], b[1]);
+      if (!d) continue;
+      while (walked + d >= next && n < 250) {
+        const f = (next - walked) / d, lat = a[0] + f * (b[0] - a[0]), lon = a[1] + f * (b[1] - a[1]);
+        if (vb.contains([lat, lon])) {
+          let br = bearing(a[0], a[1], b[0], b[1]); if (rev) br = (br + 180) % 360;
+          L.marker([lat, lon], {interactive: false, keyboard: false, icon: L.divIcon({className: 'tarr', iconSize: [26, 26], iconAnchor: [13, 13],
+            html: `<svg viewBox="0 0 26 26" data-b="${br.toFixed(1)}" style="transform:rotate(${(br + mb).toFixed(1)}deg)"><circle cx="13" cy="13" r="11" fill="${col}" stroke="#fff" stroke-width="2"/><path d="M8 17.5 L13 6.5 L18 17.5 L13 14.5 Z" fill="#fff"/></svg>`})}).addTo(ag);
+          n++;
+        }
+        next += step;
+      }
+      walked += d;
+    }
+  }
+}
+/* pallini ogni 5 km, contati nel senso di percorrenza */
+const kmGroups = new Map();
+function buildKm(t) {
+  const kg = kmGroups.get(t.id); if (!kg) return;
+  kg.clearLayers();
+  const rev = nav && nav.kind === 'track' && nav.id === t.id && nav.rev;
+  const total = (t.stats && t.stats.len) || stats(t.segs).len, STEP = 5000, col = COL[t.type] || COL.gpx;
+  const targets = [];
+  for (let k = 1; k * STEP < total - 200; k++) targets.push({d: rev ? total - k * STEP : k * STEP, km: k * 5});
+  targets.sort((a, b) => a.d - b.d);
+  let walked = 0, ti = 0;
+  for (const seg of t.segs) {
+    for (let i = 1; i < seg.length && ti < targets.length; i++) {
+      const a = seg[i - 1], b = seg[i], d = dist(a[0], a[1], b[0], b[1]);
+      while (ti < targets.length && walked + d >= targets[ti].d) {
+        const f = d ? (targets[ti].d - walked) / d : 0;
+        L.marker([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])], {interactive: false, keyboard: false, zIndexOffset: 500,
+          icon: L.divIcon({className: 'tkm', iconSize: [30, 30], iconAnchor: [15, 15], html: `<span style="border-color:${col}">${targets[ti].km}</span>`})}).addTo(kg);
+        ti++;
+      }
+      walked += d;
+    }
+  }
+}
+function buildDeco(t) { buildArrows(t); buildKm(t); }
+const kmZoom = () => map.getContainer().classList.toggle('lowz', map.getZoom() < 10);
+map.on('zoomend', kmZoom);
+function refreshArrows() { for (const t of tracks) if (S.visible.includes(t.id)) buildArrows(t); }
+let arrT = 0, arrRaf = 0;
+map.on('zoomend moveend', () => { clearTimeout(arrT); arrT = setTimeout(refreshArrows, 120); });
+map.on('rotate', () => {
+  if (arrRaf) return;
+  arrRaf = requestAnimationFrame(() => {
+    arrRaf = 0; const mb = mapBrg();
+    document.querySelectorAll('.tarr svg').forEach(e => { e.style.transform = 'rotate(' + (+e.dataset.b + mb) + 'deg)'; });
+  });
+});
 function trackLayer(t) {
   const g = L.layerGroup();
   const ll = t.segs.map(s => s.map(p => [p[0], p[1]]));
@@ -334,12 +437,14 @@ function trackLayer(t) {
     L.circleMarker([f[0], f[1]], {radius: 7, color: '#fff', weight: 3, fillColor: '#1fa34a', fillOpacity: 1, interactive: false}).addTo(g);
     L.circleMarker([l[0], l[1]], {radius: 7, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1, interactive: false}).addTo(g);
   }
+  const ag = L.layerGroup().addTo(g); arrowGroups.set(t.id, ag);
+  const kg = L.layerGroup().addTo(g); kmGroups.set(t.id, kg);
   for (const w of t.wpts || []) wpMarker({...w, type: 'generico', ro: true}).addTo(g);
   return g;
 }
 function showTrack(t, on) {
   let g = trkLayers.get(t.id);
-  if (on) { if (!g) { g = trackLayer(t); trkLayers.set(t.id, g); } g.addTo(map); }
+  if (on) { if (!g) { g = trackLayer(t); trkLayers.set(t.id, g); } g.addTo(map); buildDeco(t); }
   else if (g) map.removeLayer(g);
   const v = new Set(S.visible); on ? v.add(t.id) : v.delete(t.id); S.visible = [...v]; saveS();
 }
@@ -423,7 +528,9 @@ function startWptNav(w) {
   closeSheets(); updateNav();
 }
 function stopNav(quiet) {
+  const wasTrack = nav && nav.kind === 'track' ? tracks.find(t => t.id === nav.id) : null;
   nav = null; offAlert = false;
+  if (wasTrack) buildDeco(wasTrack);
   if (navLine) { map.removeLayer(navLine); navLine = null; }
   $('#navbar').classList.remove('on', 'exp', 'offtrack');
   S.navId = null; saveS();
@@ -679,7 +786,7 @@ function renderDlEst() {
   if (!c.bulk) { est.textContent = 'La mappa «' + c.name + '» non permette il download massivo: passa a Topografica o Satellite per scaricare. Le zone che visiti restano comunque in memoria.'; $('#bDl').disabled = true; return; }
   const l = tileList(dlZ());
   if (!l || l.length > MAXT) { est.textContent = 'Area troppo grande per questo dettaglio' + (l ? ' (' + nf(l.length) + ' tessere, max ' + nf(MAXT) + ')' : '') + ': ingrandisci la mappa o scegli un dettaglio minore.'; $('#bDl').disabled = true; return; }
-  est.textContent = '«' + c.name + '»: ' + nf(l.length) + ' tessere, circa ' + nf(Math.max(1, Math.round(l.length * c.kb / 1024))) + ' MB (quelle già salvate vengono saltate).';
+  est.textContent = '«' + c.name + '»: ' + nf(l.length) + ' tessere, circa ' + nf(Math.max(1, Math.round(l.length * c.kb / 1024))) + ' MB (quelle già salvate vengono saltate).' + (c.key ? ' Consuma crediti del tuo account Mapy.com (250.000 gratis al mese).' : '');
   $('#bDl').disabled = !!dl;
 }
 let dl = null;
@@ -722,7 +829,7 @@ async function cacheInfo() {
   $('#cacheInfo').textContent = txt;
 }
 function renderLayers() {
-  $('#layList').innerHTML = Object.entries(LAYERS).map(([k, c]) => `<button type="button" class="lay${S.layer === k ? ' sel' : ''}" data-act="layer" data-k="${k}"><span class="sq" style="--c:${c.c}"></span><span><b>${c.name}</b><small>${c.sub}${c.bulk ? ' · scaricabile offline' : ''}</small></span></button>`).join('');
+  $('#layList').innerHTML = Object.entries(LAYERS).map(([k, c]) => `<button type="button" class="lay${S.layer === k ? ' sel' : ''}" data-act="layer" data-k="${k}"><span class="sq" style="--c:${c.c}"></span><span><b>${c.name}</b><small>${c.key && !S.mapyKey ? 'Serve la chiave Mapy.com: inseriscila in Posizione → Impostazioni' : c.sub + (c.bulk ? ' · scaricabile offline' : '')}</small></span></button>`).join('');
 }
 
 /* ================= posizione / condivisione ================= */
@@ -753,7 +860,7 @@ function openSheet(id) {
   if (id === 'trk') renderTracks();
   if (id === 'wpt') { if (wSel.src === 'tap' && !wSel.ll) wSel.src = 'gps'; renderWForm(); renderWpts(); }
   if (id === 'map') { renderLayers(); renderDlEst(); cacheInfo(); }
-  if (id === 'more') { renderPos(); $('#sWake').checked = S.wake; $('#sAuto').checked = S.autoCache; $('#sOff').value = S.offTh; $('#sAcc').value = S.maxAcc; $('#sEle').value = S.eleOff; }
+  if (id === 'more') { const mk = $('#sMapy'); if (mk) mk.value = S.mapyKey || ''; renderPos(); $('#sWake').checked = S.wake; $('#sAuto').checked = S.autoCache; $('#sOff').value = S.offTh; $('#sAcc').value = S.maxAcc; $('#sEle').value = S.eleOff; }
   if (id === 'rec') recUI();
 }
 function closeSheets(keep) {
@@ -794,7 +901,7 @@ document.addEventListener('click', async e => {
     case 'tdel':
       if (trk && confirmTap(b, 'Conferma')) {
         if (nav && nav.id === trk.id && nav.kind === 'track') stopNav(true);
-        showTrack(trk, false); trkLayers.delete(trk.id);
+        showTrack(trk, false); trkLayers.delete(trk.id); arrowGroups.delete(trk.id); kmGroups.delete(trk.id);
         await DB.del('tracks', trk.id).catch(() => {}); tracks = tracks.filter(t => t !== trk); renderTracks();
       }
       break;
@@ -823,13 +930,15 @@ document.addEventListener('click', async e => {
 $('#dlZ').addEventListener('change', renderDlEst);
 $('#ovHike').addEventListener('change', e => setHike(e.target.checked));
 $('#sWake').addEventListener('change', e => { S.wake = e.target.checked; saveS(); S.wake ? wake() : unwake(); });
+{ const mk = $('#sMapy'); if (mk) mk.addEventListener('change', e => setMapyKey(e.target.value)); }
 $('#sAuto').addEventListener('change', e => { S.autoCache = e.target.checked; saveS(); });
 const numSet = (id, k, lo, hi) => $(id).addEventListener('change', e => { const v = Number(e.target.value); if (isFinite(v)) { S[k] = clamp(v, lo, hi); e.target.value = S[k]; saveS(); updateNav(); } });
 numSet('#sOff', 'offTh', 15, 500); numSet('#sAcc', 'maxAcc', 5, 200); numSet('#sEle', 'eleOff', -200, 200);
 addEventListener('resize', () => { profT = 0; drawProfile(); });
 
 /* ================= avvio ================= */
-setLayer(S.layer);
+setLayer(S.layer, true);
+kmZoom();
 setOrient(S.orient);
 $('#ovHike').checked = S.hike; if (S.hike) setHike(true);
 startGPS();
@@ -838,6 +947,15 @@ loadTracks();
 DB.get('kv', 'rec').then(r => {
   if (r && r.segs) { rec = r; if (!rec.paused) rec.segs.push([]); recStart(true); toast('Registrazione ripresa dopo la chiusura dell\'app', 4000); }
 }).catch(() => {});
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadSW = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    /* è arrivata una versione nuova: ricarica una volta (non durante una registrazione) */
+    if (!hadSW || reloaded || rec) return; reloaded = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => r.update()).catch(() => {});
+}
+{ const sh = $('#sh-more'); if (sh) sh.insertAdjacentHTML('beforeend', '<p class="note">Versione app: ' + VERSION + '</p>'); }
 window.__motoalp = {map, get pos() { return pos; }, get nav() { return nav; }, get rec() { return rec; }};
 }

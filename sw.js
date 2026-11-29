@@ -2,7 +2,7 @@
    Con rete: scarica sempre la versione più recente dei file dell'app (aggiornamenti immediati).
    Senza rete o rete lentissima (oltre 4 s): usa la copia salvata nel telefono.
    Le mappe NON passano da qui: le gestisce l'app nella sua memoria (IndexedDB). */
-const V = 'motoalp-v6';
+const V = 'motoalp-v7';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'leaflet.js', 'leaflet-rotate.js', 'leaflet.css', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => Promise.all(SHELL.map(u =>

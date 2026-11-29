@@ -1,6 +1,6 @@
 'use strict';
 {
-const VERSION = '6 · 29 nov 2026';
+const VERSION = '7 · 29 nov 2026';
 /* ================= utilità ================= */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -930,7 +930,13 @@ document.addEventListener('click', async e => {
 $('#dlZ').addEventListener('change', renderDlEst);
 $('#ovHike').addEventListener('change', e => setHike(e.target.checked));
 $('#sWake').addEventListener('change', e => { S.wake = e.target.checked; saveS(); S.wake ? wake() : unwake(); });
-{ const mk = $('#sMapy'); if (mk) mk.addEventListener('change', e => setMapyKey(e.target.value)); }
+/* se il telefono ha una pagina vecchia senza il campo chiave, lo aggiunge qui */
+if (!$('#sMapy')) {
+  const h = [...document.querySelectorAll('#sh-more h4')].find(x => /Impostazioni/.test(x.textContent));
+  const html = '<label class="f">Chiave Mapy.com (per la mappa Turistica Mapy.com)<input id="sMapy" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Incolla qui la chiave API"></label><p class="note">La chiave resta solo su questo telefono, non va su GitHub. La crei gratis su developer.mapy.com.</p>';
+  if (h) h.insertAdjacentHTML('afterend', html); else { const sh = $('#sh-more'); if (sh) sh.insertAdjacentHTML('beforeend', html); }
+}
+{ const mk = $('#sMapy'); if (mk) { mk.addEventListener('change', e => setMapyKey(e.target.value)); mk.addEventListener('paste', () => setTimeout(() => setMapyKey(mk.value), 50)); } }
 $('#sAuto').addEventListener('change', e => { S.autoCache = e.target.checked; saveS(); });
 const numSet = (id, k, lo, hi) => $(id).addEventListener('change', e => { const v = Number(e.target.value); if (isFinite(v)) { S[k] = clamp(v, lo, hi); e.target.value = S[k]; saveS(); updateNav(); } });
 numSet('#sOff', 'offTh', 15, 500); numSet('#sAcc', 'maxAcc', 5, 200); numSet('#sEle', 'eleOff', -200, 200);
